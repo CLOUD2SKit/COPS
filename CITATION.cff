@@ -1,0 +1,43 @@
+# Keep version synchronized with cops/__version__.py.
+# Add the reserved version DOI and release date before archiving a release.
+# Add manuscript publication metadata to preferred-citation when available.
+cff-version: 1.2.0
+message: "If you use COPS in your research, please cite the paper listed below."
+type: software
+title: "COPS: Cloud Optical Array Probe (OAP) Processing Software"
+authors:
+  - family-names: Huang
+    given-names: Yongjie
+    email: huangynj@gmail.com
+  - family-names: McFarquhar
+    given-names: Greg M.
+version: "1.0.0rc1"
+repository-code: "https://github.com/CLOUD2SKit/COPS"
+url: "https://github.com/CLOUD2SKit/COPS"
+license: GPL-3.0-or-later
+abstract: >-
+  Python software for decoding, processing, quality control, and analysis of
+  optical array probe cloud-particle data.
+keywords:
+  - optical array probes
+  - cloud microphysics
+  - atmospheric science
+preferred-citation:
+  type: unpublished
+  title: >-
+    COPS v1.0: Python Software for Optical Array Probe Data Processing and
+    Synthetic Evaluation of Particle Sizing and Size Distributions
+  authors:
+    - family-names: Huang
+      given-names: Yongjie
+    - family-names: McFarquhar
+      given-names: Greg M.
+    - family-names: Bansemer
+      given-names: Aaron
+    - family-names: Wolde
+      given-names: Mengistu
+    - family-names: Nichman
+      given-names: Leonid
+    - family-names: Woods
+      given-names: Sarah
+  notes: "Unpublished manuscript."

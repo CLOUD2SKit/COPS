@@ -1,0 +1,26 @@
+# Base environment. For ML sizing/classification, use environment-ml.yml
+# (Python >=3.11 and scikit-learn==1.8.0).
+name: cops
+channels:
+  - conda-forge
+  - anaconda
+dependencies:
+  - python>=3.8
+  - netcdf4>=1.6.0
+  - xarray>=2023.1.0
+  - numpy>=1.24.0
+  - scipy>=1.10.0
+  - pandas>=2.0.0
+  - matplotlib>=3.7.0
+  - tqdm>=4.65.0
+  - scikit-image>=0.19.0
+  - pyqt
+  - pip
+  - pip:
+    - pytest>=7.0
+    - opencv-python>=4.8.0
+    - sphinx
+    - sphinx_rtd_theme
+    - myst-nb
+    - git+https://github.com/huangynj/COPS-NRC-SPIFpy.git@7ceca7d02916a805c08354f35c9a26d2991ef3ee
+#    - git+https://github.com/CLOUD2SKit/COPS.git

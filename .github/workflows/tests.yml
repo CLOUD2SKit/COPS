@@ -1,0 +1,102 @@
+name: Tests
+
+on:
+  push:
+    branches: [ main, master, develop, check_size_distribution ]
+  pull_request:
+    branches: [ main, master, develop ]
+
+jobs:
+  test:
+    name: Test on Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.8', '3.9', '3.10', '3.11', '3.12', '3.13']
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Set up Conda
+      uses: conda-incubator/setup-miniconda@v3
+      with:
+        auto-update-conda: true
+        python-version: ${{ matrix.python-version }}
+        channels: conda-forge,anaconda
+    
+    - name: Install dependencies from environment.yml
+      shell: bash -l {0}
+      run: |
+        conda env update --file environment.yml --name test
+        conda activate test
+        pip install pytest pytest-cov
+    
+    - name: Install COPS in development mode
+      shell: bash -l {0}
+      run: |
+        conda activate test
+        pip install -e .
+    
+    - name: Run tests with pytest
+      shell: bash -l {0}
+      run: |
+        conda activate test
+        pytest tests/ -v --tb=short
+    
+    - name: Run tests with coverage
+      if: matrix.python-version == '3.12'
+      shell: bash -l {0}
+      run: |
+        conda activate test
+        pytest tests/ --cov=cops --cov-report=xml --cov-report=term
+    
+    - name: Upload coverage to Codecov
+      if: matrix.python-version == '3.12'
+      uses: codecov/codecov-action@v4
+      with:
+        file: ./coverage.xml
+        fail_ci_if_error: false
+
+  ml:
+    name: ML tests on Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13']
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+        cache: pip
+
+    - name: Install COPS with pinned ML dependencies
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install -e '.[ml]' pytest 'setuptools>=61' wheel
+
+    - name: Verify ML runtime
+      run: |
+        python -c "import joblib, sklearn; assert sklearn.__version__ == '1.8.0', sklearn.__version__; print(f'scikit-learn {sklearn.__version__}; joblib {joblib.__version__}')"
+
+    - name: Run ML tests with skip summary
+      run: >-
+        python -m pytest -v --tb=short -rs
+        tests/test_ml_features.py
+        tests/test_ml_shared_features.py
+        tests/test_ml_runtime.py
+        tests/test_ml_selection.py
+        tests/test_ml_pipeline.py
+        tests/test_ml_classification_config.py
+        tests/test_ml_classification_pipeline.py
+        tests/test_ml_classification_runtime.py
+        tests/test_packaging.py
