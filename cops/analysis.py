@@ -43,7 +43,7 @@ from .constants import (
 )
 from .config import (
     load_probe_config, ProbeProcessingConfig, ensure_probe_config,
-    resolve_dof_constant, resolve_probe_config_name
+    resolve_dof_constant, resolve_probe_config_name, SizeDistributionConfig
 )
 # Optional ML products (cops.ml): size correction (cops.ml.sizing, [ml_sizing]) and source
 # category/phase classification (cops.ml.classification, [ml_classification]).  These
@@ -3184,6 +3184,9 @@ def _preflight_ml_groups(input_spif_path: str, groups, level: str, allow_missing
             else:
                 selection, _, _ = requested_ml_sizing_records(cfg, instrument, 'level-2')
                 check_level2_inputs(l1_attrs, l1_has_bulk, selection, where=f"{input_spif_path}:{group}")
+                # Unknown (unrecorded) settings warn later, in the Level-2 driver.
+                check_level2_qc_settings(l1_attrs, l1_has_bulk, qc_settings_record(cfg.size),
+                                         where=f"{input_spif_path}:{group}", warn_unknown=False)
                 class_outputs, phase_selection = requested_ml_classification_records(cfg, instrument, 'level-2')
                 check_ml_classification_level2_inputs(l1_attrs, l1_has_phase, class_outputs,
                                                   phase_selection, f"{input_spif_path}:{group}")
@@ -4775,6 +4778,86 @@ def compute_probabilistic_shattering_clusters(
     return p_i.astype(np.float32), shatter_cluster_id, shatter_confidence, ParticleAutoReject_arr, lambda_t
 
 
+#--- QC-settings record: Level-1 stores the settings its ParticleAutoReject codes were
+#    made with, so Level-2 can refuse reusing them under different settings.
+QC_SETTINGS_ATTR = 'qc_settings'
+# Every SizeDistributionConfig field read by apply_quality_control_InterArrivalTime
+# (probe_type selects the DMT depth-of-field rejection).
+_QC_SETTING_FIELDS = (
+    'probe_type', 'applyIntArrThresh', 'defaultIntArrThresh', 'reaccptShatrs', 'reaccptD',
+    'reaccptMaxIAT', 'intArrThreshMode', 'intArrAdaptiveWindowSec', 'intArrBins',
+    'intArrMinCount', 'intArrMaxSeconds', 'intArrProbAlphaStart', 'intArrProbAlphaExtend',
+    'intArrProbRollingWindowSec', 'intArrProbMinLambda', 'intArrMFScoreStart',
+    'intArrMFScoreExtend', 'intArrMFIatWeight', 'intArrMFDensityWeight', 'intArrMFSizeWeight',
+    'intArrMFFragmentWeight', 'intArrMFMorphWeight', 'intArrMFSmallDiameterMm',
+    'intArrMFParentRatio', 'intArrMFDensityEdgeHalfWindow', 'intArrMFDensityMaxSeconds',
+    'intArrMFAreaRatioGood', 'accepted_codes',
+)
+# Level-1 files written before QC_SETTINGS_ATTR existed store only this QC setting.
+_LEGACY_LEVEL1_QC_ATTRS = {'iat_qc_source': 'intArrThreshMode'}
+
+
+def _qc_setting_value(name, value):
+    """Normalize one QC setting so NetCDF numpy types compare equal to config values."""
+    default = getattr(SizeDistributionConfig(), name)
+    if isinstance(default, tuple):
+        return sorted(str(c) for c in np.atleast_1d(np.asarray(value)).tolist())
+    return type(default)(value.item() if hasattr(value, 'item') else value)
+
+
+def qc_settings_record(source) -> dict:
+    """Requested QC settings from a ``SizeDistributionConfig`` or an attribute mapping.
+
+    Missing attributes take the ``SizeDistributionConfig`` defaults, as the QC function does.
+    """
+    defaults = SizeDistributionConfig()
+    get = source.get if isinstance(source, dict) else lambda k, d: getattr(source, k, d)
+    return {name: _qc_setting_value(name, get(name, getattr(defaults, name)))
+            for name in _QC_SETTING_FIELDS}
+
+
+def qc_settings_attrs(record: dict) -> dict:
+    """NetCDF global attribute for a QC-settings record (JSON text)."""
+    return {QC_SETTINGS_ATTR: json.dumps(record, sort_keys=True)}
+
+
+def _level1_qc_settings(level1_attrs) -> dict:
+    """QC settings a Level-1 group is known to have used; settings it does not store are absent."""
+    if QC_SETTINGS_ATTR in level1_attrs:
+        return json.loads(level1_attrs[QC_SETTINGS_ATTR])
+    return {name: _qc_setting_value(name, level1_attrs[key])
+            for key, name in _LEGACY_LEVEL1_QC_ATTRS.items() if key in level1_attrs}
+
+
+def check_level2_qc_settings(level1_attrs, level1_has_bulk: bool, requested: dict, where: str,
+                             warn_unknown: bool = True) -> None:
+    """Refuse reusing Level-1 QC codes computed with QC settings other than ``requested``.
+
+    Level-2 reuses Level-1 ``ParticleAutoReject`` whenever Level-1 bulk fields exist, so
+    the requested QC is never applied. Geometry-only Level-1 is fine (Level-2 runs QC).
+    Every setting the Level-1 group stores is compared; settings it does not store
+    (older Level-1 files) are unknown, never assumed to be defaults, and only warn.
+    """
+    if not level1_has_bulk:
+        return
+    known = _level1_qc_settings(level1_attrs)
+    changed = [f"  {name}: Level-1={known[name]}, requested={value}"
+               for name, value in requested.items() if name in known and known[name] != value]
+    if changed:
+        raise StaleOutputError(
+            f"{where}: Level-1 QC codes were computed with different QC settings:\n"
+            + "\n".join(changed) + "\n"
+            "Level-2 reuses Level-1 QC codes, so the requested QC would not be applied. "
+            "Regenerate Level-1 before running Level-2 (same QC settings, or geometry-only, "
+            "into a fresh file).")
+    unknown = [name for name in requested if name not in known]
+    if unknown and warn_unknown:
+        warnings.warn(
+            f"{where}: Level-1 does not record these QC settings, so Level-2 cannot verify "
+            f"that the reused QC codes match the request: {', '.join(unknown)}. Regenerate "
+            "Level-1 with the current configuration to be sure.", stacklevel=2)
+
+
 def apply_quality_control_InterArrivalTime(ParticleAutoReject,
                                            InterArrivalTime, particle_diameter,
                                            area_ratio, ds, applyIntArrThresh, defaultIntArrThresh,
@@ -5997,6 +6080,8 @@ def apply_level1_bulk_properties_and_qc(ds_out: xr.Dataset,
     # size_distribution_segment refuse to reuse the arrays under another selection).
     ds_out.attrs.update(provenance_attrs(
         bulk_selection_record(ds_out, diameter_choice, cfg.ml.fallback, cfg.ml.min_n_s), None))
+    # Likewise record the QC settings the ParticleAutoReject codes were made with.
+    ds_out.attrs.update(qc_settings_attrs(qc_settings_record(cfg.size)))
     if cfg.classification.enabled or has_ml_classification_provenance(ds_out.attrs):
         produced = json.loads(ds_out.attrs[ML_CLASSIFICATION_OUTPUTS_ATTR]) if ML_CLASSIFICATION_OUTPUTS_ATTR in ds_out.attrs else None
         ds_out.attrs.update(phase_attrs(phase_record(cfg.image, produced)))
@@ -7217,6 +7302,10 @@ def size_distribution_segment(ds: xr.Dataset) -> xr.Dataset:
         # (mass, area ratio, velocity, phase and QC all depend on it).
         check_cached_bulk(ds, diameter_choice, ml_fallback,
                           ml_min_n_s, where='size_distribution_segment')
+        # Cached QC codes are valid only for the QC settings they were computed with.
+        # (Unrecorded settings of older Level-1 files warn once, in the Level-2 driver.)
+        check_level2_qc_settings(ds.attrs, True, qc_settings_record(ds.attrs),
+                                 where='size_distribution_segment', warn_unknown=False)
         # Simply read pre-calculated arrays from Level-1 dataset
         ParticleArea = ds['ParticleArea']
         particle_mass = ds['particle_mass']
@@ -8026,10 +8115,12 @@ def process_spif_level1_append_level2_data(input_spif_path: str,
             # ML predictions: both must match this request's diameter selection.
             diameter_selection, _, _ = requested_ml_sizing_records(
                 loaded_config, InstrumentIdentity.from_header(ds_header, group), 'level-2')
-            check_level2_inputs(
-                ds_lvl1.attrs,
-                'particle_mass' in ds_lvl1.variables and 'area_ratio' in ds_lvl1.variables,
-                diameter_selection, where=f"{input_spif_path}:{group}")
+            l1_has_bulk = 'particle_mass' in ds_lvl1.variables and 'area_ratio' in ds_lvl1.variables
+            check_level2_inputs(ds_lvl1.attrs, l1_has_bulk, diameter_selection,
+                                where=f"{input_spif_path}:{group}")
+            # Reused Level-1 QC codes must match the requested QC settings.
+            check_level2_qc_settings(ds_lvl1.attrs, l1_has_bulk, qc_settings_record(size_config),
+                                     where=f"{input_spif_path}:{group}")
             class_outputs, phase_selection = requested_ml_classification_records(
                 loaded_config, InstrumentIdentity.from_header(ds_header, group), 'level-2')
             check_ml_classification_level2_inputs(ds_lvl1.attrs, any(v in ds_lvl1 for v in (
