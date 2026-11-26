@@ -12,6 +12,8 @@ authors:
   - family-names: McFarquhar
     given-names: Greg M.
 version: "1.0.0rc1"
+doi: 10.5281/zenodo.24538608
+date-released: 2026-11-25
 repository-code: "https://github.com/CLOUD2SKit/COPS"
 url: "https://github.com/CLOUD2SKit/COPS"
 license: GPL-3.0-or-later
