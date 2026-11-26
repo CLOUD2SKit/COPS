@@ -9,12 +9,15 @@ It is developed to process the Optical Array Probe datasets.
 
 - **Yongjie Huang** (huangynj@gmail.com; Yongjie.Huang@ou.edu)
 
-<span style="color: blue;">***If you want to contribute to this software, feel free to Fork and Pull Request.***</span>
+***If you want to contribute to this software, feel free to Fork and Pull Request.***
 Please see [CONTRIBUTING.md](CONTRIBUTING.md) for more detailed guidelines.
 
 ## Project Status
 
-COPS is actively maintained and under ongoing development.
+COPS is actively maintained. The current version, **1.0.0rc1**, is a release
+candidate for COPS v1.0. The optional ML products are experimental: their models
+were trained and evaluated on synthetic data only, and independent validation on
+natural clouds remains open.
 
 ## Supported probes
 
@@ -70,6 +73,85 @@ Use `'.[all]'` to install the GUI, development tools, and ML dependencies togeth
 this extra also requires Python 3.11 or newer. Base processing can be installed
 with `python -m pip install -e .`. ML processing is optional; see
 [Optional ML sizing and classification](#optional-ml-sizing-and-classification).
+
+To install a tagged release without cloning, for example with the GUI:
+
+```sh
+python -m pip install "cops[gui] @ git+https://github.com/CLOUD2SKit/COPS.git@v1.0.0rc1"
+```
+
+COPS is not on PyPI, because it depends on a Git URL (see below).
+
+### Supported environments
+
+- Base processing and the GUI need Python 3.8 or newer. The test workflow runs
+  Python 3.8 to 3.13 on Ubuntu.
+- ML sizing and classification need Python 3.11 or newer. The ML test workflow
+  runs Python 3.11 to 3.13 on Ubuntu.
+- The release candidate was also checked on macOS (Apple silicon) with Python
+  3.12. Windows has not been tested.
+
+### NRC-SPIFpy dependency
+
+Raw probe data are decoded with the
+[COPS fork of NRC-SPIFpy](https://github.com/huangynj/COPS-NRC-SPIFpy), which
+COPS installs from GitHub at a pinned commit. Its Fast 2D-S decoder is compiled
+with Cython when a C compiler is available. Without one, installation still
+succeeds and a pure-Python decoder, which gives the same results but is slower,
+is used instead.
+
+## Quick start
+
+Download a raw file from the [synthetic data](#synthetic-data) record into
+`notebooks/ICCP2024_probe_raw_data/`, which already holds the matching probe
+configurations. Then run from the repository root:
+
+```python
+import cops
+
+data = "notebooks/ICCP2024_probe_raw_data"
+config = f"{data}/ICCP2024.2DS.ini"
+
+if __name__ == "__main__":
+    # Raw probe file -> SPIF NetCDF (Level-0, the "core" group)
+    cops.io.decode_OAP_raw_data([f"{data}/base100101000000.2DS_ice_v01"], "2DS",
+                                project_name="ICCP2024", out_dir="output",
+                                config_path=config)
+    spif = "output/base100101000000.2DS_ice_v01.nc"
+
+    # Append Level-1 (per particle) and Level-2 (size distributions) to the same file
+    cops.analysis.process_spif_image_append_level1_data(spif, config_path=config)
+    cops.analysis.process_spif_level1_append_level2_data(spif, config_path=config)
+
+    print(cops.io.read_spif_group(spif, group="2DS-V/level-2"))
+```
+
+Run it as a script: the `__main__` guard is needed because COPS uses worker
+processes. Open the result in the desktop browser (requires the `gui` extra):
+
+```sh
+cops-browser output/base100101000000.2DS_ice_v01.nc
+```
+
+For other probes, use the matching configuration from the same folder, or start
+from the templates in [`cops/probe_config/`](cops/probe_config/).
+
+## Outputs
+
+COPS writes NetCDF files in the
+[Single Particle Image Format (SPIF)](https://github.com/FAAM-146/spif.git).
+Each probe channel is one group (for example `2DS-V` and `2DS-H`), and each
+processing step adds a subgroup:
+
+| Subgroup | Contents | Dimension |
+| -------- | -------- | --------- |
+| `core` (Level-0) | Decoded particle images and timing | `Images` |
+| `level-1` | Per-particle geometry, habit, reject codes, bulk properties, phase and optional ML outputs | `particle` |
+| `level-2` | Size distributions, concentrations and water contents | `time_sec` |
+
+An existing `level-1` or `level-2` subgroup is not rewritten. To reprocess with
+different settings, write to a new output file. Since 1.0.0rc1, Level-1 stores
+`particle_mass`, `particle_massbl` and `particle_mass_liquid` as float64.
 
 ## Optional ML sizing and classification
 
@@ -177,7 +259,10 @@ If you use these data, please cite:
 ## Notebooks
 
 The COPS repository contains example notebooks for testing COPS on your system.
-For test data, see [Synthetic data](#synthetic-data).
+They read the [synthetic data](#synthetic-data) from
+`notebooks/ICCP2024_probe_raw_data/`, which holds the probe configurations used
+for these data; download the raw files there before running them. Run the
+notebooks from the `notebooks/` folder, starting with the first one.
 
 1. [Decode probe raw data to SPIF file](notebooks/COPS_raw2spif.ipynb)
 2. [Particle image quicklook](notebooks/COPS_particle_quicklook.ipynb)
@@ -197,6 +282,21 @@ For test data, see [Synthetic data](#synthetic-data).
 - [Single Particle Image Format (SPIF) document](https://graemenott.github.io/SPIF/index.html)
 - [Single Particle Image Format (SPIF) Standard](https://github.com/FAAM-146/spif.git)
 - [Single Particle Image Format (SPIF) conversion utility (NRC-SPIFpy)](https://github.com/nrc-cnrc/NRC-SPIFpy)
+  and its [COPS fork (COPS-NRC-SPIFpy)](https://github.com/huangynj/COPS-NRC-SPIFpy), which COPS uses
+
+## Troubleshooting
+
+- **COPS imports the wrong copy.** Python searches the current folder first, so
+  a script run from the repository root imports the local `cops/` folder rather
+  than an installed package. Check with `python -c "import cops; print(cops.__file__)"`.
+  An empty entry in `PYTHONPATH` (for example a leading `:`) has the same effect
+  from any folder.
+- **`numpy.ndarray size changed, may indicate binary incompatibility`.** A
+  compiled package, often netCDF4, was built against a different NumPy.
+  Reinstall it from the same channel as NumPy, for example
+  `mamba install -c conda-forge netcdf4 numpy`.
+- **The GUI fails on a machine without a display.** Qt needs a display. For
+  headless test runs, set `QT_QPA_PLATFORM=offscreen`.
 
 ## Citation
 
