@@ -67,6 +67,15 @@ html_theme = 'sphinx_rtd_theme'
 # html_theme_path = [sphinx_rtd_theme.get_html_theme_path()]
 html_static_path = ['_static']
 
+# Show an "Edit on GitHub" link on each page.
+html_context = {
+    'display_github': True,
+    'github_user': 'CLOUD2SKit',
+    'github_repo': 'COPS',
+    'github_version': 'main',
+    'conf_py_path': '/docs/',
+}
+
 # Additional HTML theme options can be defined here
 # For example, you can change the theme's color scheme or add a logo
 # html_theme_options = {

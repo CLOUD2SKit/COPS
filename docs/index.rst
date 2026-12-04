@@ -11,6 +11,7 @@ Welcome to COPS's documentation!
    :caption: Contents:
 
    source/modules
+   GitHub repository <https://github.com/CLOUD2SKit/COPS>
 
 .. toctree::
    :maxdepth: 1
