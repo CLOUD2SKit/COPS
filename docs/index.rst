@@ -10,6 +10,7 @@ Welcome to COPS's documentation!
    :maxdepth: 2
    :caption: Contents:
 
+   Overview <readme>
    source/modules
    GitHub repository <https://github.com/CLOUD2SKit/COPS>
 

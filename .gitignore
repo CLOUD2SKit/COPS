@@ -26,3 +26,4 @@ tmp/
 dev/
 reports/
 docs/_build/
+docs/readme.md

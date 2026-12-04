@@ -4,6 +4,7 @@
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
 import os
+import re
 import runpy
 import sys
 from pathlib import Path
@@ -20,6 +21,38 @@ release = runpy.run_path(
     Path(__file__).resolve().parents[1] / 'cops' / '__version__.py'
 )['__version__']
 version = release
+
+# -- Overview page from README.md ---------------------------------------------
+# Build docs/readme.md from the repository README on every build (the file is
+# generated and git-ignored; edit README.md instead). Relative links that do
+# not resolve inside the docs are pointed to the files on GitHub.
+
+_DOCS = Path(__file__).resolve().parent
+_ROOT = _DOCS.parent
+_GITHUB = 'https://github.com/CLOUD2SKit/COPS'
+
+
+def _readme_link(match):
+    text, target = match.group(1), match.group(2)
+    if re.match(r'[a-z]+:|#', target):  # URLs, mailto: and in-page anchors
+        return match.group(0)
+    path = target.split('#')[0]
+    if (_DOCS / path).exists():  # also a docs page, e.g. the notebooks
+        # Link by page name: the docs/notebooks files are symlinks.
+        return f'{{doc}}`{text[1:-1]} <{Path(path).with_suffix("").as_posix()}>`'
+    if text.startswith('!'):  # images: path relative to docs/
+        return f'{text}(../{target})'
+    kind = 'tree' if (_ROOT / path).is_dir() else 'blob'
+    return f'{text}({_GITHUB}/{kind}/main/{target})'
+
+
+(_DOCS / 'readme.md').write_text(
+    # "Edit on GitHub" should open README.md, not this generated file.
+    f'---\ngithub_url: {_GITHUB}/blob/main/README.md\n---\n\n'
+    + re.sub(r'(!?\[[^\]]*\])\(([^)\s]+)\)', _readme_link,
+           (_ROOT / 'README.md').read_text(encoding='utf-8')),
+    encoding='utf-8',
+)
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
