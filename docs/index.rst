@@ -6,6 +6,11 @@
 Welcome to COPS's documentation!
 =====================================
 
+.. image:: ../cops/cops_logo.png
+   :alt: COPS logo
+   :width: 470px
+   :class: no-scaled-link
+
 .. toctree::
    :maxdepth: 2
    :caption: Contents:
